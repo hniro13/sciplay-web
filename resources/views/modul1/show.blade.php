@@ -1,10 +1,22 @@
 <x-app-layout>
     @php
         $statusBadge = match ($attemptStatus) {
-            'completed' => ['label' => 'Simulasi Selesai', 'classes' => 'bg-emerald-100 text-emerald-800'],
+            'completed' => ['label' => 'Selesai', 'classes' => 'bg-emerald-100 text-emerald-800'],
             'in_progress' => ['label' => 'Sedang Dijalankan', 'classes' => 'bg-amber-100 text-amber-800'],
             default => ['label' => 'Belum Dimulakan', 'classes' => 'bg-gray-100 text-gray-700'],
         };
+
+        $report = $attempt->report;
+        $savedAnswers = is_array($report?->answers_json) ? $report->answers_json : [];
+        $switchTable = old('answers_json.switch_table', $savedAnswers['switch_table'] ?? [
+            ['condition' => 'Litar Bersiri — Suis S1 dibuka, S2 ditutup', 'bulb_1' => '', 'bulb_2' => ''],
+            ['condition' => 'Litar Selari — Suis S1 dibuka, S2 ditutup', 'bulb_1' => '', 'bulb_2' => ''],
+            ['condition' => 'Litar Selari — Suis S1 ditutup, S2 dibuka', 'bulb_1' => '', 'bulb_2' => ''],
+        ]);
+        $kbatAnswers = old('answers_json.kbat_answers', $savedAnswers['kbat_answers'] ?? [
+            'kbat_1' => '',
+            'kbat_2' => '',
+        ]);
     @endphp
 
     <x-slot name="header">
@@ -18,10 +30,15 @@
                 </h2>
                 <p class="text-xs text-gray-500">
                     Standard Pembelajaran: SP {{ $experiment->sp_code }} &bull;
-                    {{ $experiment->template_type === 'short_report' ? 'Laporan Ringkas' : 'Laporan Penuh' }}
+                    {{ $experiment->isShortReport() ? 'Laporan Ringkas' : 'Laporan Penuh' }}
                 </p>
             </div>
-            <div>
+            <div class="flex items-center gap-2">
+                @if ($report?->suggested_tp)
+                    <span class="inline-flex items-center rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-800">
+                        Cadangan TP: TP {{ $report->suggested_tp }}
+                    </span>
+                @endif
                 <span class="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold {{ $statusBadge['classes'] }}">
                     {{ $statusBadge['label'] }}
                 </span>
@@ -29,8 +46,31 @@
         </div>
     </x-slot>
 
-    <div class="py-8" x-data="{ activeTab: @js($activeTab), reportUnlocked: @js($isReportUnlocked) }">
-        <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div class="py-8" x-data="{ activeTab: @js($activeTab), reportUnlocked: @js($canUnlockReport) }">
+        <div class="mx-auto max-w-7xl space-y-4 px-4 sm:px-6 lg:px-8">
+            @if (session('status'))
+                <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+                    {{ session('status') }}
+                </div>
+            @endif
+
+            @if (session('error'))
+                <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+                    {{ session('error') }}
+                </div>
+            @endif
+
+            @if ($errors->any())
+                <div class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                    <p class="font-semibold">Sila semak ralat berikut sebelum menghantar laporan:</p>
+                    <ul class="mt-1 list-disc space-y-0.5 ps-5">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                 <div class="border-b border-gray-200 bg-gray-50 px-4 sm:px-6">
                     <nav class="-mb-px flex space-x-6" aria-label="Tab Eksperimen">
@@ -63,10 +103,10 @@
                                     ? 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
                                     : 'cursor-not-allowed border-transparent text-gray-400')"
                             class="inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-1 py-4 text-sm font-semibold transition"
-                            title="{{ $isReportUnlocked ? 'Buka tab Laporan' : 'Selesaikan simulasi dahulu untuk membuka tab Laporan' }}"
+                            title="{{ $canUnlockReport ? 'Buka tab Laporan' : 'Selesaikan simulasi dahulu untuk membuka tab Laporan' }}"
                         >
                             <span>3. Laporan</span>
-                            @unless ($isReportUnlocked)
+                            @unless ($canUnlockReport)
                                 <span class="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-600">
                                     Terkunci
                                 </span>
@@ -75,7 +115,7 @@
                     </nav>
                 </div>
 
-                @unless ($isReportUnlocked)
+                @unless ($canUnlockReport)
                     <div class="border-b border-amber-200 bg-amber-50 px-6 py-3 text-sm text-amber-800">
                         Tab <strong>Laporan</strong> masih terkunci. Selesaikan semua langkah pada tab <strong>Simulasi</strong> terlebih dahulu untuk membuka tab Laporan.
                     </div>
@@ -119,6 +159,10 @@
                     <section x-show="activeTab === 'simulasi'" x-cloak class="space-y-6">
                         <div
                             id="sciplay-simulation-canvas"
+                            data-experiment-code="{{ $experiment->code }}"
+                            data-observation-url="{{ route('modul1.experiments.observation.store', $experiment->code) }}"
+                            data-checkpoint-url="{{ route('modul1.experiments.checkpoint.store', $experiment->code) }}"
+                            data-complete-url="{{ route('modul1.experiments.simulation.complete', $experiment->code) }}"
                             class="flex min-h-[280px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-indigo-200 bg-slate-900 p-6 text-center text-white"
                         >
                             <p class="text-sm font-semibold uppercase tracking-wider text-indigo-300">
@@ -194,37 +238,182 @@
 
                     {{-- Tab 3: Laporan --}}
                     <section x-show="activeTab === 'laporan'" x-cloak>
-                        @if ($isReportUnlocked)
-                            <div class="space-y-4">
-                                <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
-                                    Tahniah! Simulasi telah selesai. Tab <strong>Laporan</strong> kini dibuka untuk melengkapkan {{ $experiment->template_type === 'short_report' ? 'Laporan Ringkas' : 'Laporan Penuh' }}.
+                        @if ($canUnlockReport)
+                            <div class="space-y-6">
+                                <div class="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 sm:flex-row sm:items-center sm:justify-between">
+                                    <div>
+                                        Simulasi selesai! Lengkapkan dan hantar <strong>{{ $experiment->isShortReport() ? 'Laporan Ringkas' : 'Laporan Penuh' }}</strong> eksperimen {{ $experiment->code }}.
+                                    </div>
+                                    @if ($report && $canExportPdf)
+                                        <a
+                                            href="{{ route('modul1.experiments.report.export', $experiment->code) }}"
+                                            target="_blank"
+                                            class="inline-flex shrink-0 items-center justify-center rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                                        >
+                                            Cetak / Eksport PDF
+                                        </a>
+                                    @endif
                                 </div>
 
-                                <div class="rounded-lg border border-gray-200 bg-white p-5">
+                                <form method="POST" action="{{ route('modul1.experiments.report.store', $experiment->code) }}" class="space-y-5 rounded-lg border border-gray-200 bg-white p-6">
+                                    @csrf
+
                                     <h3 class="text-base font-semibold text-gray-900">
                                         Ruangan Laporan Eksperimen {{ $experiment->code }}
                                     </h3>
-                                    @if ($attempt?->report)
-                                        <dl class="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-                                            @if ($attempt->report->hypothesis)
-                                                <div class="sm:col-span-2">
-                                                    <dt class="font-medium text-gray-500">Hipotesis</dt>
-                                                    <dd class="mt-1 text-gray-900">{{ $attempt->report->hypothesis }}</dd>
-                                                </div>
-                                            @endif
-                                            @if ($attempt->report->conclusion)
-                                                <div class="sm:col-span-2">
-                                                    <dt class="font-medium text-gray-500">Kesimpulan</dt>
-                                                    <dd class="mt-1 text-gray-900">{{ $attempt->report->conclusion }}</dd>
-                                                </div>
-                                            @endif
-                                        </dl>
+
+                                    @if ($experiment->isFullReport())
+                                        <div>
+                                            <label for="hypothesis" class="block text-sm font-medium text-gray-700">Hipotesis</label>
+                                            <textarea
+                                                id="hypothesis"
+                                                name="hypothesis"
+                                                rows="3"
+                                                required
+                                                class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                placeholder="Contoh: Semakin bertambah..., semakin..."
+                                            >{{ old('hypothesis', $report?->hypothesis) }}</textarea>
+                                        </div>
+
+                                        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                                            <div>
+                                                <label for="var_manipulated" class="block text-sm font-medium text-gray-700">Pemboleh Ubah Dimanipulasi</label>
+                                                <input
+                                                    id="var_manipulated"
+                                                    name="var_manipulated"
+                                                    type="text"
+                                                    required
+                                                    value="{{ old('var_manipulated', $report?->var_manipulated) }}"
+                                                    class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                >
+                                            </div>
+                                            <div>
+                                                <label for="var_responding" class="block text-sm font-medium text-gray-700">Pemboleh Ubah Bergerak Balas</label>
+                                                <input
+                                                    id="var_responding"
+                                                    name="var_responding"
+                                                    type="text"
+                                                    required
+                                                    value="{{ old('var_responding', $report?->var_responding) }}"
+                                                    class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                >
+                                            </div>
+                                            <div>
+                                                <label for="var_fixed" class="block text-sm font-medium text-gray-700">Pemboleh Ubah Dimalarkan</label>
+                                                <input
+                                                    id="var_fixed"
+                                                    name="var_fixed"
+                                                    type="text"
+                                                    required
+                                                    value="{{ old('var_fixed', $report?->var_fixed) }}"
+                                                    class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                >
+                                            </div>
+                                        </div>
                                     @else
-                                        <p class="mt-2 text-sm text-gray-600">
-                                            Borang laporan interaktif sedia untuk diisi bagi eksperimen ini.
-                                        </p>
+                                        {{-- Short Report (E1.6): Jadual Pemerhatian Suis/Mentol & Soalan KBAT --}}
+                                        <div class="space-y-3">
+                                            <h4 class="text-sm font-semibold text-gray-800">Jadual Pemerhatian Suis dan Nyalaan Mentol</h4>
+                                            <div class="overflow-x-auto rounded-lg border border-gray-200">
+                                                <table class="min-w-full divide-y divide-gray-200 text-sm">
+                                                    <thead class="bg-gray-50">
+                                                        <tr>
+                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600">Keadaan Suis</th>
+                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600">Keadaan Mentol 1</th>
+                                                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600">Keadaan Mentol 2</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody class="divide-y divide-gray-200 bg-white">
+                                                        @foreach ($switchTable as $index => $row)
+                                                            <tr>
+                                                                <td class="px-4 py-2">
+                                                                    <input
+                                                                        type="text"
+                                                                        name="answers_json[switch_table][{{ $index }}][condition]"
+                                                                        value="{{ $row['condition'] ?? '' }}"
+                                                                        required
+                                                                        class="w-full rounded border-gray-300 text-xs shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                                    >
+                                                                </td>
+                                                                <td class="px-4 py-2">
+                                                                    <input
+                                                                        type="text"
+                                                                        name="answers_json[switch_table][{{ $index }}][bulb_1]"
+                                                                        value="{{ $row['bulb_1'] ?? '' }}"
+                                                                        placeholder="Menyala / Padam"
+                                                                        required
+                                                                        class="w-full rounded border-gray-300 text-xs shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                                    >
+                                                                </td>
+                                                                <td class="px-4 py-2">
+                                                                    <input
+                                                                        type="text"
+                                                                        name="answers_json[switch_table][{{ $index }}][bulb_2]"
+                                                                        value="{{ $row['bulb_2'] ?? '' }}"
+                                                                        placeholder="Menyala / Padam"
+                                                                        required
+                                                                        class="w-full rounded border-gray-300 text-xs shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                                    >
+                                                                </td>
+                                                            </tr>
+                                                        @endforeach
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+
+                                        <div class="space-y-3">
+                                            <h4 class="text-sm font-semibold text-gray-800">Soalan Litar Pintas &amp; KBAT</h4>
+                                            <div>
+                                                <label for="kbat_1" class="block text-sm font-medium text-gray-700">
+                                                    1. Mengapakah mentol lain masih menyala apabila satu suis cabang dibuka dalam litar selari?
+                                                </label>
+                                                <textarea
+                                                    id="kbat_1"
+                                                    name="answers_json[kbat_answers][kbat_1]"
+                                                    rows="2"
+                                                    required
+                                                    class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                >{{ $kbatAnswers['kbat_1'] ?? '' }}</textarea>
+                                            </div>
+                                            <div>
+                                                <label for="kbat_2" class="block text-sm font-medium text-gray-700">
+                                                    2. Mengapakah peralatan elektrik di rumah dipasang secara litar selari dan apakah bahaya litar pintas?
+                                                </label>
+                                                <textarea
+                                                    id="kbat_2"
+                                                    name="answers_json[kbat_answers][kbat_2]"
+                                                    rows="2"
+                                                    required
+                                                    class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                >{{ $kbatAnswers['kbat_2'] ?? '' }}</textarea>
+                                            </div>
+                                        </div>
                                     @endif
-                                </div>
+
+                                    <div>
+                                        <label for="conclusion" class="block text-sm font-medium text-gray-700">
+                                            {{ $experiment->isShortReport() ? 'Kesimpulan / Inferens' : 'Kesimpulan' }}
+                                        </label>
+                                        <textarea
+                                            id="conclusion"
+                                            name="conclusion"
+                                            rows="3"
+                                            required
+                                            class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                            placeholder="Tuliskan kesimpulan berdasarkan pemerhatian eksperimen kamu..."
+                                        >{{ old('conclusion', $report?->conclusion) }}</textarea>
+                                    </div>
+
+                                    <div class="flex items-center justify-end gap-3 border-t border-gray-100 pt-4">
+                                        <button
+                                            type="submit"
+                                            class="inline-flex items-center rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                                        >
+                                            Hantar Laporan
+                                        </button>
+                                    </div>
+                                </form>
                             </div>
                         @else
                             <div class="rounded-lg border border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-600">
