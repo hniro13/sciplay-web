@@ -25,10 +25,11 @@ class SaveCheckpointRequest extends FormRequest
             'checkpoint_code' => ['required', 'string', 'max:50'],
             'step' => ['nullable', 'integer', 'min:1', 'max:20'],
             'answer' => ['nullable', 'string', 'max:1000'],
-            'is_correct' => ['required', 'boolean'],
-            'hints_used' => ['required', 'integer', 'min:0', 'max:3'],
+            'is_correct' => ['sometimes', 'boolean'],
+            'hints_used' => ['sometimes', 'integer', 'min:0', 'max:3'],
             'completed' => ['sometimes', 'boolean'],
             'simulation_completed' => ['sometimes', 'boolean'],
+            'simulation_state' => ['nullable', 'array'],
         ];
     }
 
@@ -41,8 +42,6 @@ class SaveCheckpointRequest extends FormRequest
     {
         return [
             'checkpoint_code.required' => 'Kod titik semak diperlukan.',
-            'is_correct.required' => 'Status ketepatan jawapan titik semak diperlukan.',
-            'hints_used.required' => 'Bilangan petunjuk yang digunakan diperlukan.',
             'hints_used.max' => 'Bilangan petunjuk maksimum bagi setiap titik semak ialah 3.',
         ];
     }

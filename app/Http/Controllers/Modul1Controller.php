@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\EvaluateSimulationRequest;
+use App\Http\Requests\RequestHintRequest;
 use App\Http\Requests\SaveCheckpointRequest;
 use App\Http\Requests\SaveObservationRequest;
 use App\Http\Requests\SubmitExperimentReportRequest;
@@ -9,6 +11,8 @@ use App\Models\Experiment;
 use App\Models\ExperimentAttempt;
 use App\Models\ExperimentReport;
 use App\Models\User;
+use App\Services\CheckpointEvaluator;
+use App\Services\CircuitSimulationEngine;
 use App\Services\SuggestedTpCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -21,6 +25,8 @@ class Modul1Controller extends Controller
 {
     public function __construct(
         private readonly SuggestedTpCalculator $tpCalculator,
+        private readonly CircuitSimulationEngine $circuitEngine,
+        private readonly CheckpointEvaluator $checkpointEvaluator,
     ) {}
 
     /**
@@ -95,6 +101,8 @@ class Modul1Controller extends Controller
 
         $permission = $user->permission;
         $canExportPdf = $permission ? $permission->can_export_pdf : true;
+        $simulationPreset = $this->circuitEngine->presetForExperiment($experiment->code);
+        $initialSimulation = $this->circuitEngine->evaluate($simulationPreset['default_config'], $experiment->code);
 
         return view('modul1.show', [
             'experiment' => $experiment,
@@ -106,6 +114,22 @@ class Modul1Controller extends Controller
             'steps' => $experiment->steps(),
             'permission' => $permission,
             'canExportPdf' => $canExportPdf,
+            'simulationPreset' => $simulationPreset,
+            'initialSimulation' => $initialSimulation,
+        ]);
+    }
+
+    /**
+     * Evaluate a circuit configuration deterministically via the PHP simulation engine.
+     */
+    public function evaluateSimulation(EvaluateSimulationRequest $request, string $code): JsonResponse
+    {
+        $experiment = $this->findExperimentByCode($code);
+        $result = $this->circuitEngine->evaluate($request->validated(), $experiment->code);
+
+        return response()->json([
+            'experiment_code' => $experiment->code,
+            'simulation' => $result,
         ]);
     }
 
@@ -142,7 +166,7 @@ class Modul1Controller extends Controller
     }
 
     /**
-     * Save a simulation checkpoint answer and hint usage log (AJAX/fetch JSON endpoint).
+     * Evaluate and/or save a simulation checkpoint answer and hint usage log (AJAX/fetch JSON endpoint).
      */
     public function saveCheckpoint(SaveCheckpointRequest $request, string $code): JsonResponse
     {
@@ -159,7 +183,33 @@ class Modul1Controller extends Controller
 
         $previousAttempts = (int) ($previous['attempts'] ?? 0);
         $previousHints = (int) ($previous['hints_used'] ?? 0);
-        $isCorrect = (bool) $validated['is_correct'];
+        $hintsUsed = max($previousHints, (int) ($validated['hints_used'] ?? $previousHints));
+
+        $evaluation = null;
+
+        if (array_key_exists('is_correct', $validated)) {
+            $isCorrect = (bool) $validated['is_correct'];
+            $feedback = $isCorrect
+                ? 'Log titik semak berjaya disimpan.'
+                : 'Jawapan titik semak direkodkan. Cuba semak semula atau gunakan petunjuk.';
+            $recommendedHintLevel = $isCorrect ? null : min(3, max(1, $hintsUsed + 1));
+            $recommendedHint = $recommendedHintLevel !== null
+                ? $this->checkpointEvaluator->getHint($experiment, $checkpointCode, $recommendedHintLevel)['hint_text']
+                : null;
+        } else {
+            $evaluation = $this->checkpointEvaluator->evaluate(
+                $experiment,
+                $checkpointCode,
+                $validated['answer'] ?? null,
+                $validated['simulation_state'] ?? null,
+                $hintsUsed,
+            );
+            $isCorrect = $evaluation['is_correct'];
+            $feedback = $evaluation['feedback'];
+            $recommendedHintLevel = $evaluation['recommended_hint_level'];
+            $recommendedHint = $evaluation['recommended_hint'];
+        }
+
         $isCompleted = array_key_exists('completed', $validated)
             ? (bool) $validated['completed']
             : ($isCorrect || (bool) ($previous['completed'] ?? false));
@@ -169,19 +219,13 @@ class Modul1Controller extends Controller
             'step' => $validated['step'] ?? ($previous['step'] ?? null),
             'answer' => $validated['answer'] ?? ($previous['answer'] ?? null),
             'is_correct' => $isCorrect,
-            'hints_used' => max($previousHints, (int) $validated['hints_used']),
+            'hints_used' => $hintsUsed,
             'completed' => $isCompleted,
             'attempts' => $previousAttempts + 1,
             'updated_at' => now()->toIso8601String(),
         ];
 
-        $totalHintsUsed = 0;
-        foreach ($checkpoints as $entry) {
-            if (is_array($entry)) {
-                $totalHintsUsed += max(0, (int) ($entry['hints_used'] ?? 0));
-            }
-        }
-
+        $totalHintsUsed = $this->sumHintsUsed($checkpoints);
         $logs['checkpoints'] = $checkpoints;
         $logs['total_hints_used'] = $totalHintsUsed;
 
@@ -203,14 +247,68 @@ class Modul1Controller extends Controller
         $canUnlockReport = $attempt->canUnlockReport($experiment);
 
         return response()->json([
-            'message' => 'Log titik semak berjaya disimpan.',
+            'message' => $feedback,
             'attempt_id' => $attempt->id,
             'status' => $attempt->status,
+            'checkpoint_code' => $checkpointCode,
+            'is_correct' => $isCorrect,
+            'completed' => $isCompleted,
+            'recommended_hint_level' => $recommendedHintLevel,
+            'recommended_hint' => $recommendedHint,
             'checkpoint_logs' => $attempt->checkpoint_logs_json,
             'completed_steps' => $attempt->completedCheckpointsCount(),
             'total_steps' => count($experiment->checkpointCodes()),
             'total_hints_used' => $attempt->totalHintsUsed(),
             'can_unlock_report' => $canUnlockReport,
+        ]);
+    }
+
+    /**
+     * Retrieve a 3-tier hint (level 1–3) for a checkpoint and record hint usage in checkpoint_logs_json.
+     */
+    public function requestHint(RequestHintRequest $request, string $code): JsonResponse
+    {
+        $user = $request->user();
+        $experiment = $this->findExperimentByCode($code);
+        $attempt = $this->findOrStartAttempt($user, $experiment);
+
+        $validated = $request->validated();
+        $checkpointCode = $validated['checkpoint_code'];
+        $level = (int) $validated['level'];
+
+        $hint = $this->checkpointEvaluator->getHint($experiment, $checkpointCode, $level);
+
+        $logs = is_array($attempt->checkpoint_logs_json) ? $attempt->checkpoint_logs_json : [];
+        $checkpoints = is_array($logs['checkpoints'] ?? null) ? $logs['checkpoints'] : [];
+        $previous = is_array($checkpoints[$checkpointCode] ?? null) ? $checkpoints[$checkpointCode] : [];
+
+        $updatedHintsUsed = max((int) ($previous['hints_used'] ?? 0), $level);
+
+        $checkpoints[$checkpointCode] = [
+            'checkpoint_code' => $checkpointCode,
+            'step' => $previous['step'] ?? null,
+            'answer' => $previous['answer'] ?? null,
+            'is_correct' => (bool) ($previous['is_correct'] ?? false),
+            'hints_used' => $updatedHintsUsed,
+            'completed' => (bool) ($previous['completed'] ?? false),
+            'attempts' => (int) ($previous['attempts'] ?? 0),
+            'updated_at' => now()->toIso8601String(),
+        ];
+
+        $logs['checkpoints'] = $checkpoints;
+        $logs['total_hints_used'] = $this->sumHintsUsed($checkpoints);
+
+        $attempt->update([
+            'checkpoint_logs_json' => $logs,
+        ]);
+
+        return response()->json([
+            'checkpoint_code' => $hint['checkpoint_code'],
+            'level' => $hint['level'],
+            'tier_label' => $hint['tier_label'],
+            'hint_text' => $hint['hint_text'],
+            'hints_used' => $updatedHintsUsed,
+            'total_hints_used' => $attempt->totalHintsUsed(),
         ]);
     }
 
@@ -406,5 +504,23 @@ class Modul1Controller extends Controller
         }
 
         return $attempt;
+    }
+
+    /**
+     * Sum hints_used across all logged checkpoints.
+     *
+     * @param  array<string, mixed>  $checkpoints
+     */
+    private function sumHintsUsed(array $checkpoints): int
+    {
+        $total = 0;
+
+        foreach ($checkpoints as $entry) {
+            if (is_array($entry)) {
+                $total += max(0, (int) ($entry['hints_used'] ?? 0));
+            }
+        }
+
+        return $total;
     }
 }

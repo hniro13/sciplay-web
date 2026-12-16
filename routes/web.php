@@ -22,8 +22,10 @@ Route::get('/dashboard', function (Request $request): RedirectResponse {
 Route::middleware(['auth', 'role:student', 'modul1.enabled'])->group(function (): void {
     Route::get('/modul-1', [Modul1Controller::class, 'index'])->name('modul1.index');
     Route::get('/eksperimen/{code}', [Modul1Controller::class, 'show'])->name('modul1.experiments.show');
+    Route::post('/eksperimen/{code}/simulasi/nilai', [Modul1Controller::class, 'evaluateSimulation'])->name('modul1.experiments.simulation.evaluate');
     Route::post('/eksperimen/{code}/pemerhatian', [Modul1Controller::class, 'saveObservation'])->name('modul1.experiments.observation.store');
     Route::post('/eksperimen/{code}/titik-semak', [Modul1Controller::class, 'saveCheckpoint'])->name('modul1.experiments.checkpoint.store');
+    Route::post('/eksperimen/{code}/petunjuk', [Modul1Controller::class, 'requestHint'])->name('modul1.experiments.hint.request');
     Route::post('/eksperimen/{code}/selesai-simulasi', [Modul1Controller::class, 'completeSimulation'])->name('modul1.experiments.simulation.complete');
     Route::post('/eksperimen/{code}/laporan', [Modul1Controller::class, 'submitReport'])->name('modul1.experiments.report.store');
     Route::get('/eksperimen/{code}/laporan/cetak', [Modul1Controller::class, 'exportReport'])->name('modul1.experiments.report.export');
