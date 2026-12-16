@@ -31,7 +31,9 @@ Route::middleware(['auth', 'role:student', 'modul1.enabled'])->group(function ()
 
 Route::middleware(['auth', 'role:teacher'])->group(function (): void {
     Route::get('/guru/dashboard', [TeacherDashboardController::class, 'index'])->name('guru.dashboard');
-    Route::patch('/guru/kebenaran/{student}', [TeacherDashboardController::class, 'updatePermission'])->name('guru.permissions.update');
+    Route::get('/guru/percubaan/{attempt}', [TeacherDashboardController::class, 'showAttempt'])->name('guru.attempts.show');
+    Route::patch('/guru/laporan/{report}/tp', [TeacherDashboardController::class, 'confirmTp'])->name('guru.reports.confirm-tp');
+    Route::patch('/guru/kebenaran/{student}', [TeacherDashboardController::class, 'updatePermissions'])->name('guru.permissions.update');
 });
 
 Route::middleware('auth')->group(function (): void {

@@ -6,7 +6,7 @@
                     Dashboard Guru &mdash; SciPlay Modul 1
                 </h2>
                 <p class="text-sm text-gray-500">
-                    Pemantauan kumpulan murid, status percubaan eksperimen (E1.1&ndash;E1.6), dan kawalan kebenaran.
+                    Pemantauan kelas &amp; kumpulan murid, semakan titik semak/petunjuk, pengesahan TP, dan kawalan kebenaran.
                 </p>
             </div>
         </div>
@@ -20,6 +20,60 @@
                 </div>
             @endif
 
+            {{-- Penapis Kelas & Carian --}}
+            <form method="GET" action="{{ route('guru.dashboard') }}" class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                    <div class="sm:col-span-4">
+                        <label for="class_name" class="block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                            Tapis Mengikut Kelas
+                        </label>
+                        <select
+                            id="class_name"
+                            name="class_name"
+                            class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                        >
+                            <option value="">Semua Kelas</option>
+                            @foreach ($availableClasses as $className)
+                                <option value="{{ $className }}" @selected($filters['class_name'] === $className)>
+                                    {{ $className }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="sm:col-span-5">
+                        <label for="search" class="block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                            Carian Nama / Kumpulan / Username
+                        </label>
+                        <input
+                            id="search"
+                            name="search"
+                            type="text"
+                            value="{{ $filters['search'] }}"
+                            placeholder="Contoh: Kumpulan 1 atau 5 Bestari"
+                            class="mt-1 block w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+                        >
+                    </div>
+
+                    <div class="flex items-center gap-2 sm:col-span-3 sm:justify-end">
+                        <button
+                            type="submit"
+                            class="inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                        >
+                            Tapis
+                        </button>
+                        @if ($filters['class_name'] !== '' || $filters['search'] !== '')
+                            <a
+                                href="{{ route('guru.dashboard') }}"
+                                class="inline-flex items-center rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                            >
+                                Set Semula
+                            </a>
+                        @endif
+                    </div>
+                </div>
+            </form>
+
             {{-- Ringkasan Statistik --}}
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -31,12 +85,12 @@
                     <p class="mt-2 text-2xl font-bold text-emerald-600">{{ $stats['active_students'] }}</p>
                 </div>
                 <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-                    <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Eksperimen Modul 1</p>
-                    <p class="mt-2 text-2xl font-bold text-indigo-600">{{ $stats['total_experiments'] }}</p>
+                    <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Sedang Dijalankan</p>
+                    <p class="mt-2 text-2xl font-bold text-amber-600">{{ $stats['in_progress_attempts'] }}</p>
                 </div>
                 <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
                     <p class="text-xs font-medium uppercase tracking-wide text-gray-500">Percubaan Selesai</p>
-                    <p class="mt-2 text-2xl font-bold text-blue-600">{{ $stats['completed_attempts'] }}</p>
+                    <p class="mt-2 text-2xl font-bold text-indigo-600">{{ $stats['completed_attempts'] }}</p>
                 </div>
             </div>
 
@@ -44,8 +98,11 @@
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                 <div class="border-b border-gray-200 px-6 py-4">
                     <h3 class="text-base font-semibold text-gray-900">
-                        Status Percubaan Eksperimen Murid
+                        Status Percubaan Eksperimen Murid (E1.1&ndash;E1.6)
                     </h3>
+                    <p class="mt-1 text-xs text-gray-500">
+                        Klik pada lencana status percubaan yang aktif/selesai untuk menyemak titik semak, penggunaan petunjuk, dan mengesahkan TP.
+                    </p>
                 </div>
 
                 <div class="overflow-x-auto">
@@ -55,8 +112,11 @@
                                 <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-600">
                                     Kumpulan / Kelas
                                 </th>
+                                <th class="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-600">
+                                    Ringkasan Status
+                                </th>
                                 @foreach ($experiments as $experiment)
-                                    <th class="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-600">
+                                    <th class="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-600">
                                         {{ $experiment->code }}
                                     </th>
                                 @endforeach
@@ -66,6 +126,12 @@
                             @forelse ($students as $student)
                                 @php
                                     $attemptsByExperiment = $student->experimentAttempts->keyBy('experiment_id');
+                                    $summary = $studentSummaries[$student->id] ?? [
+                                        'not_started' => $experiments->count(),
+                                        'in_progress' => 0,
+                                        'completed' => 0,
+                                        'total_hints_used' => 0,
+                                    ];
                                 @endphp
                                 <tr>
                                     <td class="whitespace-nowrap px-6 py-4">
@@ -74,27 +140,58 @@
                                             {{ $student->class_name ?? '-' }} &bull; {{ $student->group_name ?? '-' }} &bull; {{ $student->username ?? $student->email }}
                                         </div>
                                     </td>
+                                    <td class="whitespace-nowrap px-4 py-4 text-xs">
+                                        <div class="flex flex-wrap gap-1.5">
+                                            <span class="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
+                                                Selesai: {{ $summary['completed'] }}
+                                            </span>
+                                            <span class="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">
+                                                Berjalan: {{ $summary['in_progress'] }}
+                                            </span>
+                                            <span class="rounded bg-gray-100 px-2 py-0.5 font-medium text-gray-700">
+                                                Belum: {{ $summary['not_started'] }}
+                                            </span>
+                                        </div>
+                                        <div class="mt-1 text-[11px] text-gray-500">
+                                            Jumlah petunjuk digunakan: {{ $summary['total_hints_used'] }}
+                                        </div>
+                                    </td>
                                     @foreach ($experiments as $experiment)
                                         @php
                                             $attempt = $attemptsByExperiment->get($experiment->id);
                                             $status = $attempt?->status ?? 'not_started';
                                             $badge = match ($status) {
-                                                'completed' => ['Selesai', 'bg-emerald-100 text-emerald-800'],
-                                                'in_progress' => ['Berjalan', 'bg-amber-100 text-amber-800'],
+                                                'completed' => ['Selesai', 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'],
+                                                'in_progress' => ['Berjalan', 'bg-amber-100 text-amber-800 hover:bg-amber-200'],
                                                 default => ['Belum', 'bg-gray-100 text-gray-600'],
                                             };
+                                            $report = $attempt?->report;
                                         @endphp
-                                        <td class="whitespace-nowrap px-4 py-4 text-center">
-                                            <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold {{ $badge[1] }}">
-                                                {{ $badge[0] }}
-                                            </span>
+                                        <td class="whitespace-nowrap px-3 py-4 text-center">
+                                            @if ($attempt)
+                                                <a
+                                                    href="{{ route('guru.attempts.show', $attempt) }}"
+                                                    class="inline-flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition {{ $badge[1] }}"
+                                                >
+                                                    <span>{{ $badge[0] }}</span>
+                                                    @if ($report?->confirmed_tp)
+                                                        <span class="text-[10px] font-bold">TP {{ $report->confirmed_tp }} &check;</span>
+                                                    @elseif ($report?->suggested_tp)
+                                                        <span class="text-[10px]">Cad. TP {{ $report->suggested_tp }}</span>
+                                                    @endif
+                                                </a>
+                                            @else
+                                                <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold {{ $badge[1] }}">
+                                                    {{ $badge[0] }}
+                                                </span>
+                                            @endif
                                         </td>
                                     @endforeach
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="{{ $experiments->count() + 1 }}" class="px-6 py-6 text-center text-gray-500">
-                                        Tiada rekod kumpulan murid buat masa ini.
+                                    <td colspan="{{ $experiments->count() + 2 }}" class="px-6 py-6 text-center text-gray-500">
+                                        Tiada rekod kumpulan murid yang sepadan dengan tapisan.
                                     </td>
                                 </tr>
                             @endforelse
@@ -107,10 +204,10 @@
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                 <div class="border-b border-gray-200 px-6 py-4">
                     <h3 class="text-base font-semibold text-gray-900">
-                        Kawalan Kebenaran Kumpulan Murid
+                        Kawalan Kebenaran &amp; Status Akaun Murid
                     </h3>
                     <p class="mt-1 text-xs text-gray-500">
-                        Aktifkan atau sekat akses Modul 1, pembantu AI, eksport PDF, serta status akaun murid.
+                        Aktifkan atau sekat status akaun (`is_active`), Modul 1, pembantu AI, dan eksport PDF.
                     </p>
                 </div>
 
