@@ -97,6 +97,8 @@ class SimulationAndCheckpointFlowTest extends TestCase
             ->assertJsonPath('recommended_hint_level', 1)
             ->assertJsonPath('can_unlock_report', false);
 
+        $this->assertStringContainsString('Cuba lagi, hampir tepat!', (string) $wrongAttempt->json('message'));
+
         $this->actingAs($student)->postJson('/eksperimen/E1.1/titik-semak', [
             'checkpoint_code' => 'E1.1-CP1',
             'step' => 1,

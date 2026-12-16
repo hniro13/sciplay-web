@@ -110,8 +110,8 @@ class Modul1AccessAndFlowTest extends TestCase
         $response->assertSee('E1.1');
         $response->assertSee('E1.6');
         $response->assertSee('Selesai');
-        $response->assertSee('Sedang Dijalankan');
-        $response->assertSee('Belum Dimulakan');
+        $response->assertSee('Sedang Dibuat');
+        $response->assertSee('Belum Mula');
     }
 
     public function test_experiment_report_tab_is_locked_until_simulation_is_completed(): void

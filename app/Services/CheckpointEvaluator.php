@@ -59,7 +59,7 @@ class CheckpointEvaluator
         return [
             'checkpoint_code' => $checkpointCode,
             'is_correct' => false,
-            'feedback' => 'Belum tepat lagi. '.$defaultGuidance.' Gunakan petunjuk bertahap jika perlukan bimbingan.',
+            'feedback' => 'Cuba lagi, hampir tepat! '.$defaultGuidance.' Jangan risau — kamu boleh buka petunjuk bertahap di bawah untuk bantuan.',
             'recommended_hint_level' => $nextHintLevel,
             'recommended_hint' => $hint['hint_text'],
         ];
