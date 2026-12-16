@@ -1,17 +1,35 @@
 <?php
 
+use App\Http\Controllers\Modul1Controller;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\TeacherDashboardController;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('welcome');
 });
 
-Route::get('/dashboard', function () {
-    return view('dashboard');
+Route::get('/dashboard', function (Request $request): RedirectResponse {
+    if ($request->user()?->isTeacher()) {
+        return redirect()->route('guru.dashboard');
+    }
+
+    return redirect()->route('modul1.index');
 })->middleware(['auth', 'verified'])->name('dashboard');
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'role:student', 'modul1.enabled'])->group(function (): void {
+    Route::get('/modul-1', [Modul1Controller::class, 'index'])->name('modul1.index');
+    Route::get('/eksperimen/{code}', [Modul1Controller::class, 'show'])->name('modul1.experiments.show');
+});
+
+Route::middleware(['auth', 'role:teacher'])->group(function (): void {
+    Route::get('/guru/dashboard', [TeacherDashboardController::class, 'index'])->name('guru.dashboard');
+    Route::patch('/guru/kebenaran/{student}', [TeacherDashboardController::class, 'updatePermission'])->name('guru.permissions.update');
+});
+
+Route::middleware('auth')->group(function (): void {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');

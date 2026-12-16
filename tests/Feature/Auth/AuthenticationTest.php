@@ -19,7 +19,7 @@ class AuthenticationTest extends TestCase
 
     public function test_users_can_authenticate_using_the_login_screen(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->student()->create();
 
         $response = $this->post('/login', [
             'email' => $user->email,
@@ -27,7 +27,20 @@ class AuthenticationTest extends TestCase
         ]);
 
         $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $response->assertRedirect(route('modul1.index', absolute: false));
+    }
+
+    public function test_teachers_are_redirected_to_teacher_dashboard_after_login(): void
+    {
+        $teacher = User::factory()->teacher()->create();
+
+        $response = $this->post('/login', [
+            'email' => $teacher->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertAuthenticated();
+        $response->assertRedirect(route('guru.dashboard', absolute: false));
     }
 
     public function test_users_can_not_authenticate_with_invalid_password(): void

@@ -28,7 +28,25 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        $user = $request->user();
+
+        if ($user !== null && $user->is_active !== true) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()
+                ->route('login')
+                ->withErrors([
+                    'email' => 'Akaun anda telah dinyahaktifkan. Sila hubungi guru anda.',
+                ]);
+        }
+
+        $targetRoute = $user?->isTeacher()
+            ? route('guru.dashboard', absolute: false)
+            : route('modul1.index', absolute: false);
+
+        return redirect()->intended($targetRoute);
     }
 
     /**
